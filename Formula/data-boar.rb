@@ -10,8 +10,8 @@ class DataBoar < Formula
 
   desc "Discover personal and sensitive data across files, databases, and APIs"
   homepage "https://github.com/DataBoar/data-boar"
-  url "https://files.pythonhosted.org/packages/ad/ad/ea0ff6e770702ffe24bc374209e73dd9812d42bb7cc13e6c3eab29c776ec/data_boar-1.7.4.post12.tar.gz"
-  sha256 "3e67e81d2e1d381780dc21240e6dfbb596fe8b3a32700e7aa2386daabdc17ec0"
+  url "https://files.pythonhosted.org/packages/d8/60/49c95794827d6ef00695958e66e68678acfdaaa7fd71003b8c0f5d9ab6ab/data_boar-1.8.1.post2.tar.gz"
+  sha256 "36b084d7982e7a2ac3341e94c7e5d4c0f1c5f69d713a2eb4926a19f7adf763d9"
   license "BSD-3-Clause"
 
   livecheck do
@@ -21,11 +21,23 @@ class DataBoar < Formula
     end
   end
 
+  # cbor2 (via webauthn>=3.0.0) ships a prebuilt macOS wheel with no spare
+  # Mach-O header room; Homebrew's post-install dylib rewrite then fails with
+  # MachO::HeaderPadError (#2156). Building it from source routes the link
+  # through Homebrew's compiler shim, which adds -headerpad_max_install_names.
+  # cbor2 is a setuptools-rust extension, so the rust toolchain is needed.
+  depends_on "rust" => :build
   depends_on "python@3.13"
 
   def install
     virtualenv_create(libexec, "python3.13")
-    system libexec/"bin/python", "-m", "pip", "install", *std_pip_args(prefix: false), "."
+    python = libexec/"bin/python"
+    # std_pip_args is --no-deps --no-build-isolation --no-binary=:all: (resource
+    # model). This tap lets pip fetch hatchling for the sdist plus runtime wheels.
+    # Build cbor2 from its sdist (#2156): the prebuilt macOS wheel cannot be
+    # relocated by Homebrew's dylib rewrite.
+    ENV.append "LDFLAGS", "-Wl,-headerpad_max_install_names"
+    system "python3.13", "-m", "pip", "--python", python, "install", "--verbose", "--no-binary", "cbor2", "."
     bin.install_symlink libexec/"bin/data-boar"
   end
 
@@ -52,7 +64,7 @@ class DataBoar < Formula
 
         sleep 2
       end
-      assert File.exist?(demo_db), "demo workspace DB missing; see #{log}"
+      assert_path_exists demo_db, "demo workspace DB missing; see #{log}"
     ensure
       begin
         Process.kill("TERM", pid)
